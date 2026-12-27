@@ -3,17 +3,22 @@ name: Build Trunia APK
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'TRUNIA_AI_Android_Project.zip'
+      - '.github/workflows/build.yml'
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project
+      - name: Extract Android project
         run: |
+          mkdir -p project
           unzip -o TRUNIA_AI_Android_Project.zip -d project
 
       - name: Set up Java
@@ -27,27 +32,58 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Set app name to Trunia
+      - name: Find Android project
+        id: project
         run: |
-          MANIFEST=$(find project -path '*/app/src/main/AndroidManifest.xml' | head -n 1)
-          if [ -z "$MANIFEST" ]; then
-            echo "AndroidManifest.xml not found"
+          BUILD_FILE=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+
+          if [ -z "$BUILD_FILE" ]; then
+            echo "ERROR: Cannot find settings.gradle"
+            find project -maxdepth 5 -type f
             exit 1
           fi
-          APP_DIR=$(dirname "$MANIFEST")
-          python3 -c "from pathlib import Path; import re; p=Path('$APP_DIR/AndroidManifest.xml'); s=p.read_text(); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Trunia\"', s); p.write_text(s)"
-          STRINGS="$APP_DIR/res/values/strings.xml"
+
+          PROJECT_DIR=$(dirname "$BUILD_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Project directory: $PROJECT_DIR"
+
+      - name: Set app name to Trunia
+        run: |
+          MANIFEST=$(find project -type f -path '*/app/src/main/AndroidManifest.xml' | head -n 1)
+
+          if [ -z "$MANIFEST" ]; then
+            echo "ERROR: AndroidManifest.xml not found"
+            exit 1
+          fi
+
+          python3 -c "from pathlib import Path; import re; p=Path('$MANIFEST'); s=p.read_text(); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Trunia\"', s); p.write_text(s)"
+
+          STRINGS="$(dirname "$MANIFEST")/res/values/strings.xml"
+
           if [ -f "$STRINGS" ]; then
             sed -i 's/TRUNIA AI/Trunia/g' "$STRINGS"
           fi
 
       - name: Build APK
         run: |
-          cd project
-          gradle assembleDebug
+          gradle -p "${{ steps.project.outputs.dir }}" assembleDebug
 
-      - name: Upload APK
+      - name: Find APK
+        id: apk
+        run: |
+          APK=$(find "${{ steps.project.outputs.dir }}" -type f -path '*/build/outputs/apk/debug/*.apk' | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK not found"
+            exit 1
+          fi
+
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "Found APK: $APK"
+
+      - name: Upload Trunia APK
         uses: actions/upload-artifact@v4
         with:
           name: Trunia-APK
-          path: project/**/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
