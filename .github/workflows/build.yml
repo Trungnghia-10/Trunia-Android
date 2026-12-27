@@ -1,0 +1,50 @@
+
+name: Build Trunia APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'TRUNIA_AI_Android_Project.zip'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract project
+        run: |
+          unzip -o TRUNIA_AI_Android_Project.zip -d project
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Set app name to Trunia
+        run: |
+          sed -i 's/TRUNIA AI/Trunia/g' project/app/src/main/res/values/strings.xml
+
+      - name: Build APK
+        run: |
+          cd project
+          gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trunia-APK
+          path: project/app/build/outputs/apk/debug/app-debug.apk
