@@ -3,10 +3,6 @@ name: Build Trunia APK
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'TRUNIA_AI_Android_Project.zip'
-      - '.github/workflows/build.yml'
 
 jobs:
   build:
@@ -39,7 +35,7 @@ jobs:
 
           if [ -z "$BUILD_FILE" ]; then
             echo "ERROR: Cannot find settings.gradle"
-            find project -maxdepth 5 -type f
+            find project -maxdepth 6 -type f
             exit 1
           fi
 
@@ -66,7 +62,20 @@ jobs:
 
       - name: Build APK
         run: |
-          gradle -p "${{ steps.project.outputs.dir }}" assembleDebug
+          cat > "$RUNNER_TEMP/force-kotlin.gradle" <<'EOF'
+          allprojects {
+              configurations.configureEach {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == "org.jetbrains.kotlin" &&
+                          details.requested.name.startsWith("kotlin-stdlib")) {
+                          details.useVersion("1.8.22")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          gradle --init-script "$RUNNER_TEMP/force-kotlin.gradle" -p "${{ steps.project.outputs.dir }}" assembleDebug
 
       - name: Find APK
         id: apk
