@@ -6,7 +6,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -14,7 +13,7 @@ jobs:
       - name: Extract Android project
         run: |
           mkdir -p project
-          unzip -o TRUNIA_AI_Android_Project.zip -d project
+          unzip -o TRUNIA_AI_Android_Project_FIXED.zip -d project
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -22,127 +21,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Find Android project
-        id: project
-        run: |
-          BUILD_FILE=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
-
-          if [ -z "$BUILD_FILE" ]; then
-            echo "ERROR: Cannot find settings.gradle"
-            find project -maxdepth 7 -type f
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$BUILD_FILE")
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Project directory: $PROJECT_DIR"
-
-      - name: Configure Trunia Google sign-in browser handling
-        run: |
-          MAIN=$(find project -type f -path '*/app/src/main/java/com/truniaai/app/MainActivity.java' | head -n 1)
-          APP_GRADLE=$(find project -type f -path '*/app/build.gradle' | head -n 1)
-          MANIFEST=$(find project -type f -path '*/app/src/main/AndroidManifest.xml' | head -n 1)
-
-          if [ -z "$MAIN" ] || [ -z "$APP_GRADLE" ] || [ -z "$MANIFEST" ]; then
-            echo "ERROR: Required Android files were not found"
-            find project -maxdepth 9 -type f
-            exit 1
-          fi
-
-          cat > "$MAIN" <<'JAVA'
-          package com.truniaai.app;
-
-          import android.graphics.Color;
-          import android.net.Uri;
-          import android.os.Bundle;
-
-          import androidx.activity.ComponentActivity;
-          import androidx.browser.customtabs.CustomTabsIntent;
-
-          public class MainActivity extends ComponentActivity {
-              private static final String HOME = "https://truniaai.onrender.com/";
-
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-
-                  CustomTabsIntent tabs = new CustomTabsIntent.Builder()
-                          .setToolbarColor(Color.rgb(7, 10, 16))
-                          .setShowTitle(true)
-                          .build();
-
-                  tabs.launchUrl(this, Uri.parse(HOME));
-              }
-          }
-          JAVA
-
-          if ! grep -q "androidx.browser:browser" "$APP_GRADLE"; then
-            python3 - "$APP_GRADLE" <<'PY'
-          from pathlib import Path
-          import sys
-          p = Path(sys.argv[1])
-          s = p.read_text()
-          marker = "dependencies {"
-          if marker not in s:
-              raise SystemExit("Could not find dependencies block in app/build.gradle")
-          s = s.replace(marker, marker + "\n    implementation 'androidx.browser:browser:1.8.0'", 1)
-          p.write_text(s)
-          PY
-          fi
-
-          python3 - "$MANIFEST" <<'PY'
-          from pathlib import Path
-          import re
-          import sys
-          p = Path(sys.argv[1])
-          s = p.read_text()
-          s = re.sub(r'android:label="[^"]*"', 'android:label="Trunia"', s)
-          p.write_text(s)
-          PY
-
-          STRINGS="$(dirname "$MANIFEST")/res/values/strings.xml"
-          if [ -f "$STRINGS" ]; then
-            sed -i 's/TRUNIA AI/Trunia/g' "$STRINGS"
-          fi
-
       - name: Build APK
         run: |
-          cat > "$RUNNER_TEMP/force-kotlin.gradle" <<'EOF'
-          allprojects {
-              configurations.configureEach {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == "org.jetbrains.kotlin" &&
-                          details.requested.name.startsWith("kotlin-stdlib")) {
-                          details.useVersion("1.8.22")
-                      }
-                  }
-              }
-          }
-          EOF
-
-          gradle --init-script "$RUNNER_TEMP/force-kotlin.gradle" -p "${{ steps.project.outputs.dir }}" assembleDebug
-
-      - name: Find APK
-        id: apk
-        run: |
-          APK=$(find "${{ steps.project.outputs.dir }}" -type f -path '*/build/outputs/apk/debug/*.apk' | head -n 1)
-
-          if [ -z "$APK" ]; then
-            echo "ERROR: APK not found"
+          PROJECT_DIR="project/TRUNIA_AI_Android"
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
+            echo "Android project not found in archive"
+            find project -maxdepth 5 -type f
             exit 1
           fi
-
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
-          echo "Found APK: $APK"
+          gradle -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload Trunia APK
         uses: actions/upload-artifact@v4
         with:
           name: Trunia-APK
-          path: ${{ steps.apk.outputs.path }}
+          path: project/TRUNIA_AI_Android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
