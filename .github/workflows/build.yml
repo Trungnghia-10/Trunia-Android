@@ -1,4 +1,3 @@
-
 name: Build Trunia APK
 
 on:
@@ -35,7 +34,7 @@ jobs:
 
           if [ -z "$BUILD_FILE" ]; then
             echo "ERROR: Cannot find settings.gradle"
-            find project -maxdepth 6 -type f
+            find project -maxdepth 7 -type f
             exit 1
           fi
 
@@ -43,19 +42,70 @@ jobs:
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Project directory: $PROJECT_DIR"
 
-      - name: Set app name to Trunia
+      - name: Configure Trunia Google sign-in browser handling
         run: |
+          MAIN=$(find project -type f -path '*/app/src/main/java/com/truniaai/app/MainActivity.java' | head -n 1)
+          APP_GRADLE=$(find project -type f -path '*/app/build.gradle' | head -n 1)
           MANIFEST=$(find project -type f -path '*/app/src/main/AndroidManifest.xml' | head -n 1)
 
-          if [ -z "$MANIFEST" ]; then
-            echo "ERROR: AndroidManifest.xml not found"
+          if [ -z "$MAIN" ] || [ -z "$APP_GRADLE" ] || [ -z "$MANIFEST" ]; then
+            echo "ERROR: Required Android files were not found"
+            find project -maxdepth 9 -type f
             exit 1
           fi
 
-          python3 -c "from pathlib import Path; import re; p=Path('$MANIFEST'); s=p.read_text(); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Trunia\"', s); p.write_text(s)"
+          cat > "$MAIN" <<'JAVA'
+          package com.truniaai.app;
+
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+
+          import androidx.activity.ComponentActivity;
+          import androidx.browser.customtabs.CustomTabsIntent;
+
+          public class MainActivity extends ComponentActivity {
+              private static final String HOME = "https://truniaai.onrender.com/";
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  CustomTabsIntent tabs = new CustomTabsIntent.Builder()
+                          .setToolbarColor(Color.rgb(7, 10, 16))
+                          .setShowTitle(true)
+                          .build();
+
+                  tabs.launchUrl(this, Uri.parse(HOME));
+              }
+          }
+          JAVA
+
+          if ! grep -q "androidx.browser:browser" "$APP_GRADLE"; then
+            python3 - "$APP_GRADLE" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          marker = "dependencies {"
+          if marker not in s:
+              raise SystemExit("Could not find dependencies block in app/build.gradle")
+          s = s.replace(marker, marker + "\n    implementation 'androidx.browser:browser:1.8.0'", 1)
+          p.write_text(s)
+          PY
+          fi
+
+          python3 - "$MANIFEST" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          s = re.sub(r'android:label="[^"]*"', 'android:label="Trunia"', s)
+          p.write_text(s)
+          PY
 
           STRINGS="$(dirname "$MANIFEST")/res/values/strings.xml"
-
           if [ -f "$STRINGS" ]; then
             sed -i 's/TRUNIA AI/Trunia/g' "$STRINGS"
           fi
