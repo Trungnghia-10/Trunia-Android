@@ -33,9 +33,21 @@ jobs:
           gradle-version: '8.7'
 
       - name: Set app name to Trunia
-        run: |
-          sed -i 's/TRUNIA AI/Trunia/g' project/app/src/main/res/values/strings.xml
-
+  run: |
+    MANIFEST=$(find project -path '*/app/src/main/AndroidManifest.xml' | head -n 1)
+    if [ -z "$MANIFEST" ]; then
+      echo "Cannot find AndroidManifest.xml"
+      exit 1
+    fi
+    APP_DIR=$(dirname "$MANIFEST")
+    mkdir -p "$APP_DIR/res/values"
+    STRINGS="$APP_DIR/res/values/strings.xml"
+    touch "$STRINGS"
+    if ! grep -q 'name="app_name"' "$STRINGS"; then
+      sed -i '/<\/resources>/i\    <string name="app_name">Trunia</string>' "$STRINGS"
+    else
+      sed -i 's#<string name="app_name">.*</string>#<string name="app_name">Trunia</string>#' "$STRINGS"
+    fi
       - name: Build APK
         run: |
           cd project
